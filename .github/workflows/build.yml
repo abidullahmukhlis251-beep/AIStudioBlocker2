@@ -37,6 +37,56 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Found project at: $PROJECT_DIR"
 
+      - name: Ensure debug.keystore exists
+        run: |
+          python3 - << 'EOF'
+          import os, re, subprocess
+
+          project_dir = os.environ["PROJECT_DIR"]
+          keystore_path = os.path.join(project_dir, "debug.keystore")
+          if os.path.exists(keystore_path):
+              print("debug.keystore already exists.")
+              raise SystemExit(0)
+
+          store_pass = "android"
+          key_pass = "android"
+          key_alias = "androiddebugkey"
+
+          for rel in ["app/build.gradle.kts", "app/build.gradle", "build.gradle.kts", "build.gradle"]:
+              gradle_file = os.path.join(project_dir, rel)
+              if os.path.exists(gradle_file):
+                  text = open(gradle_file, encoding="utf-8", errors="ignore").read()
+                  m = re.search(r'debugConfig["\']?\s*\)?\s*\{([^{}]*)\}', text, re.S)
+                  if m:
+                      block = m.group(1)
+                      sp = re.search(r'storePassword\s*=?\s*["\']([^"\']+)["\']', block)
+                      kp = re.search(r'keyPassword\s*=?\s*["\']([^"\']+)["\']', block)
+                      ka = re.search(r'keyAlias\s*=?\s*["\']([^"\']+)["\']', block)
+                      if sp:
+                          store_pass = sp.group(1)
+                      if kp:
+                          key_pass = kp.group(1)
+                      if ka:
+                          key_alias = ka.group(1)
+                      print(f"Found debugConfig in {rel}: sp={bool(sp)}, kp={bool(kp)}, ka={bool(ka)}")
+                      break
+
+          cmd = [
+              "keytool", "-genkeypair", "-noprompt",
+              "-keystore", keystore_path,
+              "-storetype", "JKS",
+              "-storepass", store_pass,
+              "-keypass", key_pass,
+              "-alias", key_alias,
+              "-keyalg", "RSA",
+              "-keysize", "2048",
+              "-validity", "10000",
+              "-dname", "CN=Android Debug,O=Android,C=US"
+          ]
+          subprocess.run(cmd, check=True)
+          print(f"Created {keystore_path}")
+          EOF
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
